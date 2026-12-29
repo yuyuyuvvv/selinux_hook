@@ -1008,6 +1008,8 @@ static struct symbol_cache_entry g_symbol_cache[] = {
     SYMBOL_CACHE_ENTRY("selinux_status_update_policyload"),
     SYMBOL_CACHE_ENTRY("security_setprocattr"),
     SYMBOL_CACHE_ENTRY("selinux_setprocattr"),
+    SYMBOL_CACHE_ENTRY("handle_sel_write_access"),
+    SYMBOL_CACHE_ENTRY("handle_sel_write_context"),        
     SYMBOL_CACHE_ENTRY("sel_write_access"),
     SYMBOL_CACHE_ENTRY("sel_write_context"),
     SYMBOL_CACHE_ENTRY("write_op"),
@@ -2385,7 +2387,7 @@ static bool dirtysepolicy_avd_seqno_probe(const char *query, size_t len)
 
 static long write_clean_access_seqno_response(char *buf, size_t size)
 {
-    static const char response[] = "0 0 0 0 1 0";
+    static const char response[] = "0 ffffffff 0 ffffffff 1 0";
     size_t len = sizeof(response) - 1;
 
     if (!buf || size < len)
@@ -3028,10 +3030,7 @@ static void before_sel_write_access(hook_fargs4_t *a, void *u)
         a->local.data1 = n;
         a->local.data2 = slot;
         a->local.data0 = 3;
-        if (selinux_sepolicy_clean_eval_enter(KP_CLEAN_EVAL_QUERY) == 0)
-            a->local.data3 = 1;
-        else
-            a->local.data0 = 0;
+        a->local.data3 = (selinux_sepolicy_clean_eval_enter(KP_CLEAN_EVAL_QUERY) == 0) ? 1 : 0;
         return;
     }
 
@@ -3209,10 +3208,7 @@ static void before_sel_write_context(hook_fargs4_t *a, void *u)
         a->local.data1 = n;
         a->local.data2 = slot;
         a->local.data0 = 3;
-        if (selinux_sepolicy_clean_eval_enter(KP_CLEAN_EVAL_QUERY) == 0)
-            a->local.data3 = 1;
-        else
-            a->local.data0 = 0;
+        a->local.data3 = (selinux_sepolicy_clean_eval_enter(KP_CLEAN_EVAL_QUERY) == 0) ? 1 : 0;
         return;
     }
 
@@ -3270,11 +3266,7 @@ static void before_sel_write_context(hook_fargs4_t *a, void *u)
     copy_bytes(g_probes[slot].query, sample, ACCESS_SAMPLE_MAX);
 
     a->local.data0 = 3;
-    if (enter_clean_eval_scope()) {
-        a->local.data3 = 1;
-    } else {
-        a->local.data0 = 0;
-    }
+    a->local.data3 = enter_clean_eval_scope() ? 1 : 0;
 }
 
 static void after_sel_write_common(hook_fargs4_t *a, void *u)
@@ -3484,8 +3476,12 @@ static int install_write_op_hooks(void)
     int rc;
 
     /* Prefer direct symbol lookup; fall back to LLVM-suffix variant */
-    addr_access = (unsigned long)lookup_name_optional_suffix("sel_write_access");
-    addr_context = (unsigned long)lookup_name_optional_suffix("sel_write_context");
+    addr_access = (unsigned long)lookup_name_optional_suffix("handle_sel_write_access");
+    if (!addr_access)
+        addr_access = (unsigned long)lookup_name_optional_suffix("sel_write_access");
+    addr_context = (unsigned long)lookup_name_optional_suffix("handle_sel_write_context");
+    if (!addr_context)
+        addr_context = (unsigned long)lookup_name_optional_suffix("sel_write_context");
     log_symbol_addr("sel_write_access", (void *)addr_access);
     log_symbol_addr("sel_write_context", (void *)addr_context);
 
